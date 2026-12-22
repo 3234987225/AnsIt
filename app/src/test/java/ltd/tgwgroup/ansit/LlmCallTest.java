@@ -19,6 +19,19 @@ public class LlmCallTest {
         assertThrows(ApiConfig.Invalid.class,()->new ApiConfig("https://example.com?token=private",KEY,"vision"));
         assertThrows(ApiConfig.Invalid.class,()->new ApiConfig("https://example.com",KEY,""));
     }
+    @Test public void customHeadersAreSentWithModelRequests() throws Exception {
+        try(MockWebServer server=new MockWebServer()) {
+            server.enqueue(new MockResponse().setBody("{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}"));
+            server.start();
+            ApiConfig config=new ApiConfig(server.url("/v1").toString(),KEY,"vision",
+                ApiConfig.parseHeaders("X-Title: AnsIt\nHTTP-Referer: https://example.com"));
+            assertEquals("ok",new LlmCall().answerImage(config,"frame"));
+            RecordedRequest recorded=server.takeRequest(2,TimeUnit.SECONDS); assertNotNull(recorded);
+            assertEquals("AnsIt",recorded.getHeader("X-Title"));
+            assertEquals("https://example.com",recorded.getHeader("HTTP-Referer"));
+            assertEquals("Bearer "+KEY,recorded.getHeader("Authorization"));
+        }
+    }
     @Test public void eachImageIsAnIndependentConversation() throws Exception {
         try(MockWebServer server=new MockWebServer()) {
             server.enqueue(new MockResponse().setBody("{\"choices\":[{\"message\":{\"content\":\"独立答案1\"}}]}"));

@@ -39,6 +39,13 @@ class ConfigurationUiTest {
         compose.onNodeWithTag("model_save_check").performScrollTo().assertTextEquals("检测并保存").performClick()
         compose.runOnIdle { assertEquals(1, checks) }
     }
+    @Test fun customHeadersCanBeEditedInModelConfiguration() {
+        val state = mutableStateOf(MainState())
+        compose.setContent { AnsItTheme { AnsItContent(state.value,
+            onEdit = { state.value = state.value.copy(form = it) }) } }
+        compose.onNodeWithTag("api_headers").performScrollTo().performTextReplacement("X-Title: AnsIt")
+        compose.runOnIdle { assertEquals("X-Title: AnsIt", state.value.form.headers) }
+    }
     @Test fun searchConfigurationCanBeEnabledAndCheckedIndependently() {
         val state = mutableStateOf(MainState(search = SearchForm(false, "test-only-key")))
         var checks = 0
