@@ -125,7 +125,7 @@ final class LlmCall {
                         String arguments = function.getString("arguments");
                         if (arguments.length() > 4096) throw new Failure("搜索参数过长");
                         String query = new JSONObject(arguments).getString("query");
-                        if (query.contains(config.key)) throw new Failure("搜索关键词包含模型凭据，本次未发送搜索请求");
+                        if (config.containsCredential(query)) throw new Failure("搜索关键词包含模型凭据，本次未发送搜索请求");
                         result = search.search(query);
                     } catch (CancellationException cancelled) { throw cancelled; }
                     catch (Exception failure) {

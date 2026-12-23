@@ -16,11 +16,13 @@ import org.json.JSONObject;
 
 final class ApiConfig {
     static final String FILE_NAME = "api-config.json";
+    /** Shared read/write limit for the serialized settings file. */
+    static final int MAX_FILE_BYTES = 64 * 1024;
     private static final int MAX_HEADERS = 16, MAX_NAME = 64, MAX_VALUE = 1024;
     private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
     private static final List<String> RESERVED_HEADERS = Arrays.asList(
         "host", "content-length", "connection", "transfer-encoding", "upgrade",
-        "keep-alive", "proxy-connection", "te", "trailer");
+        "keep-alive", "proxy-connection", "te", "trailer", "accept-encoding");
     final String address, key, model, endpoint;
     final Map<String, String> headers;
     static final class Invalid extends Exception { Invalid(String message) { super(message); } }
@@ -39,6 +41,7 @@ final class ApiConfig {
             else endpoint = base + (uri.getPath() == null || uri.getPath().isEmpty() || uri.getPath().equals("/") ? "/v1/chat/completions" : "/chat/completions");
         } catch (Exception e) { throw new Invalid("地址须为 HTTP(S) 基础地址或完整 /chat/completions 地址，不含查询参数"); }
         this.headers = checkedHeaders(headers);
+        if (serializedBytes() > MAX_FILE_BYTES) throw new Invalid("接口配置过大，请缩短自定义请求头或 API Key");
     }
     /** Accepts one "Name: Value" header per line; blank lines are ignored. */
     static Map<String, String> parseHeaders(String text) throws Invalid {
@@ -82,6 +85,27 @@ final class ApiConfig {
         }
         return Collections.unmodifiableMap(values);
     }
+    private int serializedBytes() throws Invalid {
+        try { return json().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length; }
+        catch (Exception failure) { throw new Invalid("接口配置无法保存"); }
+    }
+    /** True when text carries the API key or a credential from a custom authentication header. */
+    boolean containsCredential(String text) {
+        if (!key.isEmpty() && text.contains(key)) return true;
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            String name = header.getKey().toLowerCase(Locale.ROOT), value = header.getValue().trim();
+            if (value.isEmpty() || !isCredentialHeader(name)) continue;
+            if (text.contains(value)) return true;
+            int space = value.indexOf(' ');
+            if (space > 0 && space < value.length() - 1 && text.contains(value.substring(space + 1).trim())) return true;
+        }
+        return false;
+    }
+    private static boolean isCredentialHeader(String name) {
+        return name.equals("authorization") || name.equals("proxy-authorization")
+            || name.equals("x-api-key") || name.equals("api-key")
+            || name.endsWith("-api-key") || name.contains("token") || name.contains("secret");
+    }
     JSONObject json() throws Exception {
         JSONObject value = new JSONObject().put("address", address).put("key", key).put("model", model);
         if (!headers.isEmpty()) value.put("headers", new JSONObject(headers));
@@ -89,7 +113,7 @@ final class ApiConfig {
     }
     static ApiConfig read(File file) throws Exception {
         if (!file.isFile()) throw new Invalid("请先在 AnsIt 保存地址、API Key 和模型名称");
-        JSONObject json = PrivateSettings.read(file, 16_384);
+        JSONObject json = PrivateSettings.read(file, MAX_FILE_BYTES);
         LinkedHashMap<String, String> headers = new LinkedHashMap<>();
         JSONObject savedHeaders = json.optJSONObject("headers");
         if (savedHeaders != null) for (Iterator<String> names = savedHeaders.keys(); names.hasNext();) {

@@ -25,8 +25,58 @@ public class ApiConfigTest {
         assertThrows(ApiConfig.Invalid.class, () -> ApiConfig.parseHeaders("X-Test: one\nx-test: two"));
         assertThrows(ApiConfig.Invalid.class, () -> ApiConfig.parseHeaders("Host: example.com"));
         assertThrows(ApiConfig.Invalid.class, () -> ApiConfig.parseHeaders("Content-Length: 12"));
+        assertThrows(ApiConfig.Invalid.class, () -> ApiConfig.parseHeaders("Accept-Encoding: gzip"));
+        assertThrows(ApiConfig.Invalid.class, () -> ApiConfig.parseHeaders("ACCEPT-ENCODING: gzip"));
+        assertThrows(ApiConfig.Invalid.class, () -> ApiConfig.parseHeaders("accept-encoding: identity"));
         assertThrows(ApiConfig.Invalid.class, () -> ApiConfig.parseHeaders("X-Test: bad\rvalue"));
         assertThrows(ApiConfig.Invalid.class, () -> ApiConfig.parseHeaders("X-Test: " + "a".repeat(1025)));
+    }
+    @Test public void detectsCredentialsFromCustomAuthenticationHeaders() throws Exception {
+        ApiConfig config = new ApiConfig("https://example.com", "base-key", "vision",
+            ApiConfig.parseHeaders("AUTHORIZATION: Bearer custom-token\nX-API-Key: custom-api-key"));
+        assertTrue(config.containsCredential("query base-key"));
+        assertTrue(config.containsCredential("query custom-token"));
+        assertTrue(config.containsCredential("query Bearer custom-token"));
+        assertTrue(config.containsCredential("query custom-api-key"));
+        assertFalse(config.containsCredential("ordinary query"));
+    }
+    @Test public void maximumHeadersFitTheSharedFileLimitAndCanBeReadBack() throws Exception {
+        LinkedHashMap<String, String> headers = new LinkedHashMap<>();
+        for (int i = 0; i < 16; i++) headers.put("X-Custom-" + i, "a".repeat(1024));
+        ApiConfig config = new ApiConfig("https://example.com", "test-only-key", "vision", headers);
+        assertTrue(config.json().toString().getBytes(StandardCharsets.UTF_8).length <= ApiConfig.MAX_FILE_BYTES);
+        File file = File.createTempFile("api-config", ".json");
+        file.deleteOnExit();
+        Files.write(file.toPath(), config.json().toString().getBytes(StandardCharsets.UTF_8));
+        assertEquals(headers, ApiConfig.read(file).headers);
+    }
+    @Test public void serializedSizeBoundaryIsEnforcedBeforeSaving() throws Exception {
+        String address = "https://example.com", model = "vision";
+        int base = new ApiConfig(address, "k", model).json().toString().getBytes(StandardCharsets.UTF_8).length;
+        String atLimit = "k".repeat(ApiConfig.MAX_FILE_BYTES - base + 1);
+        ApiConfig accepted = new ApiConfig(address, atLimit, model);
+        assertEquals(ApiConfig.MAX_FILE_BYTES, accepted.json().toString().getBytes(StandardCharsets.UTF_8).length);
+        assertThrows(ApiConfig.Invalid.class, () -> new ApiConfig(address, atLimit + "k", model));
+    }
+    @Test public void jsonEscapingCountsTowardTheFileLimit() throws Exception {
+        LinkedHashMap<String, String> plain = new LinkedHashMap<>(), escaped = new LinkedHashMap<>();
+        for (int i = 0; i < 16; i++) {
+            plain.put("X-Custom-" + i, "a".repeat(1024));
+            escaped.put("X-Custom-" + i, "\"".repeat(1024));
+        }
+        int plainBytes = new ApiConfig("https://example.com", "k", "vision", plain).json().toString().getBytes(StandardCharsets.UTF_8).length;
+        int escapedBytes = new ApiConfig("https://example.com", "k", "vision", escaped).json().toString().getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(escapedBytes > plainBytes + 16_000);
+    }
+    @Test public void oversizedConfigIsRejectedWithoutTouchingTheSavedFile() throws Exception {
+        File file = File.createTempFile("api-config", ".json");
+        file.deleteOnExit();
+        Files.write(file.toPath(), new ApiConfig("https://example.com", "saved-key", "vision").json().toString().getBytes(StandardCharsets.UTF_8));
+        String address = "https://example.com", model = "vision";
+        int base = new ApiConfig(address, "k", model).json().toString().getBytes(StandardCharsets.UTF_8).length;
+        String tooLongKey = "k".repeat(ApiConfig.MAX_FILE_BYTES - base + 2);
+        assertThrows(ApiConfig.Invalid.class, () -> new ApiConfig(address, tooLongKey, model));
+        assertEquals("saved-key", ApiConfig.read(file).key);
     }
     @Test public void jsonRoundTripKeepsHeaders() throws Exception {
         File file = File.createTempFile("api-config", ".json");
