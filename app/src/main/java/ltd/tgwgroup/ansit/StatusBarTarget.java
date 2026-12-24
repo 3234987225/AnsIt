@@ -6,28 +6,51 @@ import android.view.Display;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import de.robv.android.xposed.XposedBridge;
 
-/** Uses Android window types and root-local geometry; no vendor SystemUI class is required. */
+/**
+ * Uses Android window types and root-local geometry; no vendor SystemUI class is required.
+ *
+ * ColorOS/Android 16 note: the Scene architecture merges the status bar into
+ * TYPE_NOTIFICATION_SHADE (2040), so that type must be accepted here. The hit test in
+ * hit() clamps the band to status_bar_height, which keeps touches on the expanded
+ * notification shade from ever reaching the trigger.
+ */
 final class StatusBarTarget {
     private static final int TYPE_NAVIGATION_BAR = WindowManager.LayoutParams.FIRST_SYSTEM_WINDOW + 19;
     private static final int TYPE_NOTIFICATION_SHADE = WindowManager.LayoutParams.FIRST_SYSTEM_WINDOW + 40;
 
     static boolean isStatusBarWindow(View root) {
-        if (root != root.getRootView()) return false;
-        if (!(root.getLayoutParams() instanceof WindowManager.LayoutParams params)
-                || !isAllowedWindowType(params.type)) return false;
+        if (root != root.getRootView()) {
+            XposedBridge.log("AnsIt: rejected root (not root view): " + root.getClass().getName());
+            return false;
+        }
+        if (!(root.getLayoutParams() instanceof WindowManager.LayoutParams params)) {
+            XposedBridge.log("AnsIt: rejected root (no WindowManager.LayoutParams): " + root.getClass().getName());
+            return false;
+        }
+        if (!isAllowedWindowType(params.type)) {
+            XposedBridge.log("AnsIt: rejected root (window type " + params.type + "): " + root.getClass().getName());
+            return false;
+        }
         Display display = root.getDisplay();
         // RootMain captures the default display; never trigger it from a different display's bar.
-        return display != null && display.getDisplayId() == Display.DEFAULT_DISPLAY;
+        if (display == null || display.getDisplayId() != Display.DEFAULT_DISPLAY) {
+            XposedBridge.log("AnsIt: rejected root (display " + (display == null ? "null" : display.getDisplayId()) + "): " + root.getClass().getName());
+            return false;
+        }
+        XposedBridge.log("AnsIt: accepted status bar root " + root.getClass().getName() + " type=" + params.type);
+        return true;
     }
 
     private static boolean isAllowedWindowType(int type) {
         // TriggerHook already targets status bar view classes; allow OEM/auxiliary system status
         // bar window types (such as TYPE_STATUS_BAR_ADDITIONAL = 2041) while excluding non-bar windows.
+        // TYPE_NOTIFICATION_SHADE is intentionally allowed: on Android 16 Scene builds the status
+        // bar lives inside the shade window. hit() clamps the band to the status bar height.
         return type >= WindowManager.LayoutParams.FIRST_SYSTEM_WINDOW
                 && type != TYPE_NAVIGATION_BAR
-                && type != WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                && type != TYPE_NOTIFICATION_SHADE;
+                && type != WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
     }
 
     static boolean hit(View root, float x, float y) {
