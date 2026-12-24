@@ -39,6 +39,36 @@ class ConfigurationUiTest {
         compose.onNodeWithTag("model_save_check").performScrollTo().assertTextEquals("检测并保存").performClick()
         compose.runOnIdle { assertEquals(1, checks) }
     }
+    @Test fun customHeadersCanBeEditedInModelConfiguration() {
+        val state = mutableStateOf(MainState())
+        compose.setContent { AnsItTheme { AnsItContent(state.value,
+            onEdit = { state.value = state.value.copy(form = it) }) } }
+        compose.onNodeWithTag("api_headers").performScrollTo().performTextReplacement("X-Title: AnsIt")
+        compose.runOnIdle { assertEquals("X-Title: AnsIt", state.value.form.headers) }
+    }
+    @Test fun customHeadersAreMaskedByDefaultAndCanBeToggled() {
+        val state = mutableStateOf(MainState(form = ApiForm(headers = "Authorization: Bearer test-only-token")))
+        compose.setContent { AnsItTheme { AnsItContent(state.value) } }
+        compose.onNodeWithTag("toggle_api_headers").performScrollTo().assertTextEquals("显示").performClick()
+        compose.onNodeWithTag("toggle_api_headers").assertTextEquals("隐藏").performClick()
+        compose.onNodeWithTag("toggle_api_headers").assertTextEquals("显示")
+        compose.runOnIdle { assertEquals("Authorization: Bearer test-only-token", state.value.form.headers) }
+    }
+    @Test fun savedCustomHeadersAreShownWhenConfigurationIsReopened() {
+        val file = File(compose.activity.filesDir, ApiConfig.FILE_NAME)
+        file.parentFile?.mkdirs()
+        val original = ApiConfig.parseHeaders("Authorization: Bearer test-only-token\nX-API-Key: test-only-key")
+        file.writeText(ApiConfig("https://example.com", "test-only-key", "vision", original).json().toString())
+        val restored = ApiConfig.read(file)
+        val state = mutableStateOf(MainState(form = ApiForm(restored.address, restored.key, restored.model,
+            ApiConfig.headerText(restored.headers))))
+        compose.setContent { AnsItTheme { AnsItContent(state.value) } }
+        compose.onNodeWithTag("toggle_api_headers").performScrollTo().assertTextEquals("显示")
+        compose.runOnIdle {
+            assertEquals(original, ApiConfig.parseHeaders(state.value.form.headers))
+            assertEquals("Authorization: Bearer test-only-token\nX-API-Key: test-only-key", state.value.form.headers)
+        }
+    }
     @Test fun searchConfigurationCanBeEnabledAndCheckedIndependently() {
         val state = mutableStateOf(MainState(search = SearchForm(false, "test-only-key")))
         var checks = 0

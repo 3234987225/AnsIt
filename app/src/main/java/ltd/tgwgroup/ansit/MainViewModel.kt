@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 
 internal enum class Operation { NONE, CHECK, UPDATE, START, STOP, RESTART, ADJUST }
 internal enum class RootAccess { UNCHECKED, GRANTED, UNAVAILABLE }
-internal data class ApiForm(val address: String = "", val key: String = "", val model: String = "")
+internal data class ApiForm(val address: String = "", val key: String = "", val model: String = "", val headers: String = "")
 internal data class SearchForm(val enabled: Boolean = false, val key: String = "")
 internal data class MainState(
     val form: ApiForm = ApiForm(),
@@ -95,7 +95,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     init {
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                try { ApiConfig.read(configFile).let { ApiForm(it.address, it.key, it.model) } }
+                try { ApiConfig.read(configFile).let { ApiForm(it.address, it.key, it.model, ApiConfig.headerText(it.headers)) } }
                 catch (_: Exception) { null }
             }
             savedForm = loaded
@@ -284,7 +284,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val config = ApiConfig(form.address, form.key, form.model)
+                    val config = ApiConfig(form.address, form.key, form.model, ApiConfig.parseHeaders(form.headers))
                     val search = SearchConfig.read(searchFile)
                     checks.saveModel(call, config, search.enabled, configFile)
                 }

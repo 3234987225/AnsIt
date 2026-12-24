@@ -101,7 +101,7 @@ final class LlmCall {
             JSONObject request = base(config, messages);
             boolean maySearch = search != null && searches < MAX_SEARCHES && !searchFailed && round < MAX_ROUNDS - 1;
             if (search != null) request.put("tools", searchTools()).put("tool_choice", maySearch ? "auto" : "none");
-            JSONObject message = message(post(config.endpoint, config.key, request, false, 90_000));
+            JSONObject message = message(post(config, request, false, 90_000));
             JSONArray calls = message.optJSONArray("tool_calls");
             if (calls == null || calls.length() == 0) return text(message);
             if (search == null || !maySearch) throw new Failure("模型未完成最终解答，请确认模型支持标准工具调用");
@@ -125,7 +125,7 @@ final class LlmCall {
                         String arguments = function.getString("arguments");
                         if (arguments.length() > 4096) throw new Failure("搜索参数过长");
                         String query = new JSONObject(arguments).getString("query");
-                        if (query.contains(config.key)) throw new Failure("搜索关键词包含模型凭据，本次未发送搜索请求");
+                        if (config.containsCredential(query)) throw new Failure("搜索关键词包含模型凭据，本次未发送搜索请求");
                         result = search.search(query);
                     } catch (CancellationException cancelled) { throw cancelled; }
                     catch (Exception failure) {
@@ -148,7 +148,7 @@ final class LlmCall {
         // Test the same auto tool mode used at runtime; forced tools fail with thinking-mode DeepSeek models.
         if (requireTools) request.put("tools", new JSONArray().put(function("ansit_confirm_vision", "提交图片中的校验码以完成接口检测", "code")))
             .put("tool_choice", "auto");
-        JSONObject reply = message(post(config.endpoint, config.key, request, false, 35_000));
+        JSONObject reply = message(post(config, request, false, 35_000));
         String actual;
         if (requireTools) {
             JSONArray calls = reply.optJSONArray("tool_calls");
@@ -167,7 +167,7 @@ final class LlmCall {
             messages.put(assistant(reply, calls)).put(new JSONObject().put("role", "tool")
                 .put("tool_call_id", calls.getJSONObject(0).getString("id"))
                 .put("content", new JSONObject().put("verified", true).put("code", probe.code).toString()));
-            JSONObject continued = message(post(config.endpoint, config.key, base(config, messages)
+            JSONObject continued = message(post(config, base(config, messages)
                 .put("tools", request.getJSONArray("tools")).put("tool_choice", "none"), false, 35_000));
             JSONArray extraCalls = continued.optJSONArray("tool_calls");
             if ((extraCalls != null && extraCalls.length() > 0) || !probe.code.equals(text(continued)))
@@ -224,6 +224,13 @@ final class LlmCall {
         return answer;
     }
     JSONObject post(String endpoint, String key, JSONObject request, boolean search, int readTimeout) throws Exception {
+        return post(endpoint, key, java.util.Collections.emptyMap(), request, search, readTimeout);
+    }
+    JSONObject post(ApiConfig config, JSONObject request, boolean search, int readTimeout) throws Exception {
+        return post(config.endpoint, config.key, config.headers, request, search, readTimeout);
+    }
+    private JSONObject post(String endpoint, String key, java.util.Map<String, String> headers,
+                            JSONObject request, boolean search, int readTimeout) throws Exception {
         check();
         HttpURLConnection current = (HttpURLConnection)new URL(endpoint).openConnection(); connection = current;
         String target = search ? "搜索接口" : "模型接口";
@@ -235,6 +242,8 @@ final class LlmCall {
             current.setRequestMethod("POST"); current.setDoOutput(true); current.setUseCaches(false);
             current.setRequestProperty("Authorization", "Bearer " + key);
             current.setRequestProperty("Content-Type", "application/json; charset=utf-8"); current.setRequestProperty("Accept", "application/json");
+            for (java.util.Map.Entry<String, String> header : headers.entrySet())
+                current.setRequestProperty(header.getKey(), header.getValue());
             byte[] body = request.toString().getBytes(StandardCharsets.UTF_8); current.setFixedLengthStreamingMode(body.length);
             try (var out = current.getOutputStream()) { check(); out.write(body); }
             check(); int status = current.getResponseCode();

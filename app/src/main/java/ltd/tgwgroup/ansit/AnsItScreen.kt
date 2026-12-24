@@ -372,6 +372,7 @@ private fun StatusPill(text: String, color: Color) {
 private fun ConfigurationCard(state: MainState, onEdit: (ApiForm) -> Unit, onSave: () -> Unit, onCancel: () -> Unit) {
     val form = state.form
     var showKey by remember { mutableStateOf(false) }
+    var showHeaders by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val enabled = !state.saving && !state.searchSaving
@@ -393,7 +394,15 @@ private fun ConfigurationCard(state: MainState, onEdit: (ApiForm) -> Unit, onSav
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next))
             OutlinedTextField(form.model, { onEdit(form.copy(model = it)) }, modifier = Modifier.fillMaxWidth(),
                 label = { Text("模型名称") }, placeholder = { Text("填写支持视觉输入的模型 ID") }, singleLine = true, enabled = enabled,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
+            OutlinedTextField(form.headers, { onEdit(form.copy(headers = it)) }, modifier = Modifier.fillMaxWidth().testTag("api_headers"),
+                label = { Text("自定义请求头（可选）") }, placeholder = { Text("X-Custom-Header: value") },
+                supportingText = { Text("每行一个，格式 Name: Value；用于要求额外请求头的接口") },
+                minLines = 2, maxLines = 4, enabled = enabled,
+                visualTransformation = if (showHeaders) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = { TextButton(onClick = { showHeaders = !showHeaders },
+                    modifier = Modifier.testTag("toggle_api_headers")) { Text(if (showHeaders) "隐藏" else "显示") } },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); keyboard?.hide() }))
             if (state.dirty) Text("有未保存的更改", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text("检测会发送一张本地测试图片；启用搜索时也会核对工具调用。", style = MaterialTheme.typography.bodySmall,

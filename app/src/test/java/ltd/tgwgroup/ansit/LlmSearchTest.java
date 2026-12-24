@@ -175,6 +175,42 @@ public class LlmSearchTest {
             assertEquals(0, search.getRequestCount());
         }
     }
+    @Test public void customAuthHeaderCredentialsInToolArgumentsNeverReachSearch() throws Exception {
+        String token = "custom-auth-token";
+        String[][] cases = {
+            {"Authorization: Bearer " + token, token},
+            {"authorization: Bearer " + token, "Bearer " + token},
+            {"X-API-Key: " + token, token},
+        };
+        for (String[] test : cases) {
+            try (MockWebServer model = new MockWebServer(); MockWebServer search = new MockWebServer()) {
+                model.enqueue(new MockResponse().setBody(tool("call_1", test[1])));
+                model.enqueue(new MockResponse().setBody(reply("本次不搜索")));
+                search.enqueue(results());
+                model.start(); search.start();
+                LlmCall call = new LlmCall();
+                call.answerImage(new ApiConfig(model.url("/v1").toString(), MODEL_KEY, "vision",
+                    ApiConfig.parseHeaders(test[0])), "image",
+                    new DeepSeekSearch(call, SEARCH_KEY, search.url("/v1/tools/search").toString()));
+                assertEquals(0, search.getRequestCount());
+            }
+        }
+    }
+    @Test public void ordinaryQueryStillSearchesWhenCustomHeadersAreSet() throws Exception {
+        try (MockWebServer model = new MockWebServer(); MockWebServer search = new MockWebServer()) {
+            model.enqueue(new MockResponse().setBody(tool("call_1", "普通查询")));
+            model.enqueue(new MockResponse().setBody(reply("已核对")));
+            search.enqueue(results());
+            model.start(); search.start();
+            LlmCall call = new LlmCall();
+            ApiConfig config = new ApiConfig(model.url("/v1").toString(), MODEL_KEY, "vision",
+                ApiConfig.parseHeaders("Authorization: Bearer custom-token"));
+            assertEquals("已核对", call.answerImage(config, "image",
+                new DeepSeekSearch(call, SEARCH_KEY, search.url("/v1/tools/search").toString())));
+            assertEquals(1, search.getRequestCount());
+            assertEquals("Bearer custom-token", model.takeRequest().getHeader("Authorization"));
+        }
+    }
     @Test public void echoedSearchCredentialIsRedactedFromResults() throws Exception {
         try (MockWebServer search = new MockWebServer()) {
             search.enqueue(new MockResponse().setBody(new JSONObject().put("results", new JSONArray().put(
